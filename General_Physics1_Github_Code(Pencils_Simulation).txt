@@ -1,0 +1,98 @@
+import numpy as np
+import matplotlib.pyplot as plt
+from scipy.integrate import solve_ivp
+
+# =========================================================================
+# 1. Physical Constants and System Parameters (Rod Cross, 2006)
+# =========================================================================
+g = 9.81         # Acceleration due to gravity (m/s^2)
+M = 0.01         # Total mass of the pencil: 10g = 0.01kg
+L = 0.20         # Total length of the pencil: 20cm = 0.2m
+H = L / 2        # Distance from the center of mass to the bottom end (m)
+I_cm = (1/12) * M * (L**2)  # Moment of inertia about the center of mass
+I_0 = I_cm + M * (H**2)     # Moment of inertia about the fixed tip (4/3 * M * H^2)
+omega0_sq = M * g * H / I_0 # Square of the fundamental angular frequency (w0^2)
+
+# Coefficient of friction (mu = 0.15)
+mu = 0.15
+
+# Initial conditions: theta(0) = 1.0 degree, omega(0) = 0.0 rad/s
+theta0_rad = np.radians(1.0)
+omega0 = 0.0
+y0 = [theta0_rad, omega0]
+
+# =========================================================================
+# 2. Definition of Governing Differential Equations (ODEs)
+# =========================================================================
+def pencil_dynamics(t, y):
+    theta, omega = y
+    
+    # Termination condition: when the pencil hits the table at 90 degrees
+    if theta >= np.pi / 2:
+        return [0, 0]
+    
+    # ---------------------------------------------------------------------
+    # Phase 1: Pure Rotation / Grip Phase (No Sliding)
+    # ---------------------------------------------------------------------
+    # Eq (5): d(omega)/dt = omega0^2 * sin(theta)
+    dalpha_dt_grip = omega0_sq * np.sin(theta)
+    
+    # Eq (8) and (9): Friction force F and normal force N
+    F_grip = M * H * omega0_sq * np.sin(theta) * (3 * np.cos(theta) - 2 * np.cos(theta0_rad))
+    N_grip = M * g - M * H * omega0_sq * (1 + 2 * np.cos(theta) * np.cos(theta0_rad) - 3 * (np.cos(theta)**2))
+    
+    # Sliding threshold evaluation: remains in grip phase if |F| < mu * N
+    if np.abs(F_grip) < mu * N_grip:
+        return [omega, dalpha_dt_grip]
+    
+    # ---------------------------------------------------------------------
+    # Phase 2: Sliding Phase
+    # ---------------------------------------------------------------------
+    # Determine the direction of the friction force
+    current_mu = mu if F_grip >= 0 else -mu
+    
+    # Eq (10): Governing equation for angular acceleration during sliding phase
+    numerator = M * H * (g - H * (omega**2) * np.cos(theta)) * (np.sin(theta) - current_mu * np.cos(theta))
+    denominator = I_cm + M * (H**2) * np.sin(theta) * (np.sin(theta) - current_mu * current_mu if False else current_mu * np.cos(theta))
+    dalpha_dt_slide = numerator / denominator
+    
+    return [omega, dalpha_dt_slide]
+
+# Event function to halt the solver when the angle reaches 90 degrees
+def hit_table_event(t, y):
+    return np.pi/2 - y[0]
+hit_table_event.terminal = True
+
+# =========================================================================
+# 3. Execution of Numerical Solver (solve_ivp)
+# =========================================================================
+t_span = (0, 1.0)  # Max simulation time duration set to 1.0 second
+t_eval = np.linspace(0, 1.0, 1000)
+
+sol = solve_ivp(pencil_dynamics, t_span, y0, t_eval=t_eval, events=hit_table_event, method='RK45')
+
+# =========================================================================
+# 4. Data Extraction and Plotting
+# =========================================================================
+t_steps = sol.t
+theta_steps = sol.y[0]
+
+# Convert angular displacement from radians to degrees
+theta_deg = np.degrees(theta_steps)
+
+# Generate the trajectory plot
+plt.figure(figsize=(8, 5))
+plt.plot(t_steps, theta_deg, 'b-', label=f'mu = {mu}')
+plt.title('Falling Pencil: Theta vs Time')
+plt.xlabel('Time t (s)')
+plt.ylabel('Theta (deg)')
+plt.grid(True)
+plt.legend()
+plt.xlim(0, 0.7)
+plt.ylim(0, 100)
+
+# Save the plot image for the report documentation
+plt.savefig('pencil_fall_trajectory.png', dpi=300)
+plt.show()
+
+print(f"Simulation completed successfully! Total fall time: {t_steps[-1]:.3f} seconds")
